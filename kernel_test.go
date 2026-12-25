@@ -37,8 +37,24 @@ func TestTimedPassesAreLongEnoughForTheClock(t *testing.T) {
 	// A coarse clock reads zero for a short pass, which once looked like
 	// 33 million Gflop/s.
 	const atLeast = 5 * time.Millisecond
-	passes, took := passesLasting(atLeast, func() { sink += kernel(make([]float64, lanes), 0) })
+	passes, took := bestPasses(atLeast, 0, func() { sink += kernel(make([]float64, lanes), 0) })
 	if took < atLeast || passes < 2 {
 		t.Fatalf("%d passes took %v, want at least %v", passes, took, atLeast)
+	}
+}
+
+func TestAnInterruptionDoesNotPassForALongRun(t *testing.T) {
+	// The sleep stands for another program taking the core during the first
+	// timing. One pass then looked long enough, and later read as 0 ns.
+	const atLeast = 5 * time.Millisecond
+	calls := 0
+	passes, _ := bestPasses(atLeast, 0, func() {
+		if calls++; calls == 1 {
+			time.Sleep(2 * atLeast)
+		}
+		sink += kernel(make([]float64, lanes), 0)
+	})
+	if passes < 2 {
+		t.Fatalf("settled on %d pass, which is far shorter than %v", passes, atLeast)
 	}
 }

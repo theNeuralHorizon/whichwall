@@ -1,9 +1,6 @@
 package main
 
-import (
-	"slices"
-	"time"
-)
+import "time"
 
 const (
 	lanes = 8 // independent sums, so one add does not wait for the last
@@ -48,16 +45,25 @@ func flopsPerElement(rounds int) int { return 1 + 2*rounds }
 // sink keeps the compiler from deleting the kernel's work.
 var sink float64
 
-// minPass is long next to a clock tick, which is about half a millisecond on
-// some Windows machines.
+// minPass is long next to a clock tick, which was 0.5 to 1.7 milliseconds on a
+// Windows laptop.
 const minPass = 20 * time.Millisecond
 
-// passesLasting returns how many calls of f in a row take at least the given
-// time, and how long they took.
-func passesLasting(atLeast time.Duration, f func()) (int, time.Duration) {
+// bestPasses times f in batches for about the budget, at least three times, and
+// returns the size and shortest time of a batch. Other programs and slower cores
+// can only add time, so the shortest one is closest to the limit.
+//
+// The batches double until even the shortest one takes atLeast. Trusting the
+// first timing is not enough: another program can make a short batch look long.
+func bestPasses(atLeast, budget time.Duration, f func()) (int, time.Duration) {
 	for passes := 1; ; passes *= 2 {
-		if took := timePasses(passes, f); took >= atLeast {
-			return passes, took
+		begin := time.Now()
+		best := timePasses(passes, f)
+		for more := 2; best >= atLeast && (more > 0 || time.Since(begin) < budget); more-- {
+			best = min(best, timePasses(passes, f))
+		}
+		if best >= atLeast {
+			return passes, best
 		}
 	}
 }
@@ -70,17 +76,10 @@ func timePasses(passes int, f func()) time.Duration {
 	return time.Since(start)
 }
 
-// nsPerElement returns the best time per element over about the budget, from at
-// least three timings. Other programs and slower cores can only add time, so
-// the best one is closest to the limit.
+// nsPerElement returns the best time per element over about the budget.
 func nsPerElement(xs []float64, rounds int, budget time.Duration) float64 {
-	work := func() { sink += kernel(xs, rounds) }
-	passes, _ := passesLasting(min(minPass, budget), work)
-	var times []time.Duration
-	for begin := time.Now(); len(times) < 3 || time.Since(begin) < budget; {
-		times = append(times, timePasses(passes, work))
-	}
-	return float64(slices.Min(times).Nanoseconds()) / float64(passes*len(xs))
+	passes, best := bestPasses(min(minPass, budget), budget, func() { sink += kernel(xs, rounds) })
+	return float64(best.Nanoseconds()) / float64(passes*len(xs))
 }
 
 // Config sizes the measurements.
