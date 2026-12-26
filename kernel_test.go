@@ -28,6 +28,9 @@ func TestKernelDoesTheWorkItCounts(t *testing.T) {
 			t.Errorf("rounds %d: got %v, want %v", rounds, got, want)
 		}
 	}
+	if got := kernel(make([]float64, lanes-1), 1); got != 0 {
+		t.Errorf("too short for one pass: got %v, want 0", got)
+	}
 	if flopsPerElement(0) != 1 || flopsPerElement(3) != 7 {
 		t.Error("wrong flop count")
 	}
