@@ -15,9 +15,16 @@ const (
 // kernel adds every element to one of 8 sums, then does rounds of
 // multiply-and-add on that sum. More rounds means more compute per byte.
 // len(xs) must be a multiple of lanes.
+//
+// The loop ends at the bottom on purpose. With the test at the top, Go kept two
+// registers for each sum, ran out, and sent one sum through the stack on every
+// pass. That made a plain sum of cached data take 1.7 to 2.1 times as long.
 func kernel(xs []float64, rounds int) float64 {
 	var a, b, c, d, e, f, g, h float64
-	for ; len(xs) >= lanes; xs = xs[lanes:] {
+	if len(xs) < lanes {
+		return 0
+	}
+	for {
 		a += xs[0]
 		b += xs[1]
 		c += xs[2]
@@ -36,8 +43,10 @@ func kernel(xs []float64, rounds int) float64 {
 			g = g*scale + shift
 			h = h*scale + shift
 		}
+		if xs = xs[lanes:]; len(xs) < lanes {
+			return a + b + c + d + e + f + g + h
+		}
 	}
-	return a + b + c + d + e + f + g + h
 }
 
 func flopsPerElement(rounds int) int { return 1 + 2*rounds }
