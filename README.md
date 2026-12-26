@@ -44,6 +44,19 @@ Part of this is the machine changing speed. On the first day the compute limit c
 6.9 Gflop/s in six runs, but in two of those a loop then ran at more than 11. The limits no longer
 fit once the speed has changed. I do not know yet what makes it change.
 
+On 2026-12-27 I tried to catch the change by timing a chain of integer steps next to every batch.
+The laptop was on battery with the Balanced power plan. Over 16 runs the compute limit came out
+between 5.2 and 13.2 Gflop/s, and 49 of 80 timings were in range. The chain time had moved by more
+than 15% for 21 of the 31 misses, but also for 30 of the 49 hits. Scaling the compute limit by it
+gave 52 of 80 in range. An earlier pass of the same method gave 37 with scaling against 50 without.
+So this chain does not say which loops will miss. To repeat it, which takes about two minutes:
+
+```
+WHICHWALL_CLOCK=1 go test -run ClockBeside -v
+```
+
+In PowerShell, set `$env:WHICHWALL_CLOCK = "1"` first.
+
 The timed loop also used to send one of its sums through the stack. At 0.6 to 1.1 flops per byte
 that cost 14% to 38% on cached data, but only 2% to 6% on a large array, which is within the noise.
 Fixing it did not visibly improve the predictions: on the second day the old loop got 27 of 40
