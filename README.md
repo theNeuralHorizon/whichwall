@@ -19,14 +19,42 @@ For a loop that sums a large `[]float64`, that is 8 bytes and 1 addition per ite
 Intel Core Ultra 7 255HX laptop running Windows, one run printed:
 
 ```
-one core: 15.8 GB/s from memory, 6.8 Gflop/s scalar
-the walls meet at 0.43 flops per byte
-memory needs 0.507 ns, compute needs 0.146 ns per iteration
+one core: 14.9 GB/s reading memory, 10.9 GB/s writing it, 12.8 Gflop/s scalar
+for reads, the walls meet at 0.86 flops per byte
+memory needs 0.537 ns, compute needs 0.0779 ns per iteration
 wall: memory
 ```
 
 If you have timed the loop, add `-ns`. whichwall then says how close to the limit it runs, or
 that neither wall explains the time.
+
+## loops that write
+
+Storing to memory is slower than reading it, so whichwall measures it separately. Give the bytes
+an iteration writes with `-written`, and leave only the bytes it reads and does not write back in
+`-bytes`:
+
+| loop over `[]float64` | flags |
+|---|---|
+| `sum += a[i]` | `-bytes 8 -flops 1` |
+| `a[i] = 1` | `-written 8` |
+| `b[i] = a[i]` | `-bytes 8 -written 8` |
+| `a[i] = a[i]*s + t` | `-written 8 -flops 2` |
+
+Reads and writes can overlap, so the limit is the longest of reading, writing and computing, and
+a loop should take no more than all three added together. Misses happen, as below. An earlier
+draft added reading to writing and called that the limit, but in three runs on one core a copy
+took 1.06 to 1.31 ns against such a limit of 1.42 to 1.63 ns, which a limit should not allow.
+
+`-check` times a copy and an update in place. Eight runs for each count, on mains power with the
+Balanced plan and a CPU load of 36% from other programs at the start:
+
+| cores | copy in range | update in range | misses |
+|---|---|---|---|
+| 1 | 7 of 8 | 5 of 8 | all over, by up to 58% for copy and 19% for update |
+| 8 | 4 of 8 | 3 of 8 | copy over by up to 17%; update 2 over by up to 4%, 3 under by up to 15% |
+
+The write limit moved between 9.1 and 11.2 GB/s with one core, and 13.4 and 16.4 GB/s with 8.
 
 ## several cores
 
@@ -38,9 +66,9 @@ whichwall -cores 8 -bytes 8 -flops 1
 ```
 
 ```
-8 cores together: 37.4 GB/s from memory, 98.3 Gflop/s scalar
-the walls meet at 2.63 flops per byte
-memory needs 0.214 ns, compute needs 0.0102 ns per iteration
+8 cores together: 35.2 GB/s reading memory, 15.3 GB/s writing it, 84.2 Gflop/s scalar
+for reads, the walls meet at 2.39 flops per byte
+memory needs 0.228 ns, compute needs 0.0119 ns per iteration
 wall: memory
 ```
 
@@ -62,8 +90,10 @@ three.
 
 ## how far to trust it
 
-`whichwall -check` times five loops that were not used to measure the limits. A loop should take
-at least its larger limit, and at most memory time plus compute time.
+`whichwall -check` times seven loops that were not used to measure the limits: five that only
+read, which the figures below are about, and the two that write. A loop should take at least its
+larger limit, and at most its memory time plus its compute time. For a loop that writes, reading,
+writing and computing are all added.
 
 Two sets of eight runs on that laptop, in normal use, gave 80 timings:
 
@@ -120,7 +150,9 @@ machine.
   peak of the CPU, and code that uses SIMD can beat it.
 - The compute limit counts only adds and multiplies. Loads, loop counters and values that Go keeps
   on the stack take time too, so a loop can be slower than both limits explain.
-- The memory limit is for reading in order. Writes and random access are slower.
+- Both memory limits are for going through an array in order. Random access is slower.
+- The write limit comes from a loop of ordinary stores. Code that writes without reading the
+  line into cache first, which a library copy or clear may do, can beat it.
 - It does not choose a core. On CPUs with fast and slow cores, a run may land on either.
 - You have to count the bytes and flops of your loop yourself.
 

@@ -5,15 +5,17 @@ import "fmt"
 // Machine is what one core managed in the calibration loops. Bytes per
 // nanosecond is GB/s, and flops per nanosecond is Gflop/s.
 type Machine struct {
-	BytesPerNs float64
-	FlopsPerNs float64
+	BytesPerNs      float64 // reading
+	WriteBytesPerNs float64
+	FlopsPerNs      float64
 }
 
 // Loop describes one iteration. Ns is its measured time, or 0 if unknown.
 type Loop struct {
-	Bytes float64
-	Flops float64
-	Ns    float64
+	Bytes   float64 // read and not written back
+	Written float64
+	Flops   float64
+	Ns      float64
 }
 
 // Wall is what stops a loop from going faster.
@@ -29,8 +31,9 @@ const (
 
 const (
 	closeCall = 1.2 // limits within this ratio count as equal
-	// If memory and compute do not overlap at all, a loop takes the sum of the
-	// two, which is at most twice the larger. Past that, something else is slow.
+	// Past twice the limit, and past every time added together, something else
+	// is slow. A loop that only reads or only writes has two times to add, which
+	// is at most twice the larger.
 	farAbove = 2.0
 	below    = 0.9 // faster than this share of the limit, the model does not fit
 )
@@ -38,8 +41,9 @@ const (
 // Verdict says which wall a loop meets and how fast it could go.
 type Verdict struct {
 	Wall             Wall
-	MemNs, ComputeNs float64
-	LimitNs          float64
+	MemNs, ComputeNs float64 // MemNs is the longer of reading and writing
+	WriteNs          float64
+	LimitNs, MostNs  float64 // the range a loop should land in
 	Loop             Loop
 }
 
@@ -47,9 +51,14 @@ type Verdict struct {
 // it also says whether that wall explains the time.
 func Judge(m Machine, l Loop) Verdict {
 	v := Verdict{MemNs: l.Bytes / m.BytesPerNs, ComputeNs: l.Flops / m.FlopsPerNs, Loop: l}
+	if l.Written > 0 {
+		v.WriteNs = l.Written / m.WriteBytesPerNs
+	}
+	v.MostNs = v.MemNs + v.WriteNs + v.ComputeNs
+	v.MemNs = max(v.MemNs, v.WriteNs)
 	v.LimitNs = max(v.MemNs, v.ComputeNs)
 	switch {
-	case l.Ns > 0 && l.Ns > v.LimitNs*farAbove:
+	case l.Ns > 0 && l.Ns > max(v.LimitNs*farAbove, v.MostNs):
 		v.Wall = Neither
 	case l.Ns > 0 && l.Ns < v.LimitNs*below:
 		v.Wall = Beaten
@@ -65,6 +74,9 @@ func Judge(m Machine, l Loop) Verdict {
 
 func (v Verdict) String() string {
 	s := fmt.Sprintf("memory needs %.3g ns, compute needs %.3g ns per iteration\n", v.MemNs, v.ComputeNs)
+	if v.WriteNs > 0 {
+		s += fmt.Sprintf("memory is the longer of reads and writes; writes need %.3g ns\n", v.WriteNs)
+	}
 	switch v.Wall {
 	case Neither:
 		return s + fmt.Sprintf("wall: neither. It takes %.1fx the limit, so look at cache misses, branches or dependencies", v.Loop.Ns/v.LimitNs)
