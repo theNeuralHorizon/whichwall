@@ -36,7 +36,7 @@ func TestTogetherDoesEveryPartEveryTime(t *testing.T) {
 			want += kernel(p, rounds)
 		}
 	}
-	if got := together(parts, rounds, repeat); math.Abs(got-want) > 1e-9*want {
+	if got := together(parts, summing(rounds), repeat); math.Abs(got-want) > 1e-9*want {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
@@ -53,7 +53,7 @@ func TestRunWithCores(t *testing.T) {
 	}{
 		{"-cores 1", "one core:", true},
 		{"-cores 2", "2 cores together:", true},
-		{"-cores 2 -check", "mem+comp", true},
+		{"-cores 2 -check", "most", true},
 		{"-cores 0", "", false},
 		{"-cores -1", "", false},
 		{"-cores " + tooMany, "", false},

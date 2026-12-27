@@ -18,7 +18,7 @@ func TestRun(t *testing.T) {
 	}{
 		{"", "GB/s", true},
 		{"-bytes 8 -flops 2", "wall:", true},
-		{"-check", "mem+comp", true},
+		{"-check", "most", true},
 		{"-bytes -1 -flops 2", "", false},
 		{"-bytes NaN -flops 2", "", false},
 		{"-ns 3", "", false},

@@ -85,9 +85,17 @@ func timePasses(passes int, f func()) time.Duration {
 	return time.Since(start)
 }
 
+// work is one pass of a loop over xs. It returns something that depends on the
+// loop's result, if the loop stores nothing.
+type work func(xs []float64) float64
+
+func summing(rounds int) work {
+	return func(xs []float64) float64 { return kernel(xs, rounds) }
+}
+
 // nsPerElement returns the best time per element over about the budget.
-func nsPerElement(xs []float64, rounds int, budget time.Duration) float64 {
-	passes, best := bestPasses(min(minPass, budget), budget, func() { sink += kernel(xs, rounds) })
+func nsPerElement(xs []float64, loop work, budget time.Duration) float64 {
+	passes, best := bestPasses(min(minPass, budget), budget, func() { sink += loop(xs) })
 	return float64(best.Nanoseconds()) / float64(passes*len(xs))
 }
 
@@ -112,7 +120,8 @@ func calibrate(big [][]float64, budget time.Duration) Machine {
 		cached[i] = newArray(cachedLen)
 	}
 	return Machine{
-		BytesPerNs: elementBytes / nsAcross(big, 0, budget),
-		FlopsPerNs: float64(flopsPerElement(peakRounds)) / nsAcross(cached, peakRounds, budget),
+		BytesPerNs:      elementBytes / nsAcross(big, summing(0), budget),
+		WriteBytesPerNs: elementBytes / nsAcross(big, filling, budget),
+		FlopsPerNs:      float64(flopsPerElement(peakRounds)) / nsAcross(cached, summing(peakRounds), budget),
 	}
 }

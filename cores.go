@@ -29,14 +29,14 @@ func atOnce(n int, work func(i int)) {
 	wg.Wait()
 }
 
-// together runs the kernel over every part at the same time, repeat times each,
+// together runs the loop over every part at the same time, repeat times each,
 // and returns when the last one is done.
-func together(parts [][]float64, rounds, repeat int) float64 {
+func together(parts [][]float64, loop work, repeat int) float64 {
 	sums := make([]float64, len(parts))
 	atOnce(len(parts), func(i int) {
 		sum := 0.0
 		for range repeat {
-			sum += kernel(parts[i], rounds)
+			sum += loop(parts[i])
 		}
 		sums[i] = sum
 	})
@@ -49,15 +49,15 @@ func together(parts [][]float64, rounds, repeat int) float64 {
 
 // nsAcross returns the best wall time per element with one core per part, all
 // running at once. With one part it is nsPerElement.
-func nsAcross(parts [][]float64, rounds int, budget time.Duration) float64 {
+func nsAcross(parts [][]float64, loop work, budget time.Duration) float64 {
 	if len(parts) == 1 {
-		return nsPerElement(parts[0], rounds, budget)
+		return nsPerElement(parts[0], loop, budget)
 	}
 	elements := 0
 	for _, p := range parts {
 		elements += len(p)
 	}
 	repeat := max(1, minElements/max(1, len(parts[0])))
-	passes, best := bestPasses(min(minPass, budget), budget, func() { sink += together(parts, rounds, repeat) })
+	passes, best := bestPasses(min(minPass, budget), budget, func() { sink += together(parts, loop, repeat) })
 	return float64(best.Nanoseconds()) / float64(passes*repeat*elements)
 }
