@@ -105,10 +105,14 @@ func newArray(n int) []float64 {
 	return xs
 }
 
-// calibrate measures both limits on one core.
-func calibrate(big []float64, budget time.Duration) Machine {
+// calibrate measures both limits with one core for each part of the large array.
+func calibrate(big [][]float64, budget time.Duration) Machine {
+	cached := make([][]float64, len(big))
+	for i := range cached {
+		cached[i] = newArray(cachedLen)
+	}
 	return Machine{
-		BytesPerNs: elementBytes / nsPerElement(big, 0, budget),
-		FlopsPerNs: float64(flopsPerElement(peakRounds)) / nsPerElement(newArray(cachedLen), peakRounds, budget),
+		BytesPerNs: elementBytes / nsAcross(big, 0, budget),
+		FlopsPerNs: float64(flopsPerElement(peakRounds)) / nsAcross(cached, peakRounds, budget),
 	}
 }

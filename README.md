@@ -3,8 +3,8 @@
 A small Go command that says whether memory or compute is what limits a loop on this machine.
 
 If a loop waits for memory, faster arithmetic will not help it. If it waits for arithmetic,
-moving less data will not help. whichwall measures both limits on one core, then compares them
-with what your loop does.
+moving less data will not help. whichwall measures both limits on one core, or on several at once, then
+compares them with what your loop does.
 
 ## use it
 
@@ -28,6 +28,38 @@ wall: memory
 If you have timed the loop, add `-ns`. whichwall then says how close to the limit it runs, or
 that neither wall explains the time.
 
+## several cores
+
+Cores share the path to memory, so memory bandwidth does not grow with them the way arithmetic
+does. `-cores 8` measures both limits with 8 cores working at the same time:
+
+```
+whichwall -cores 8 -bytes 8 -flops 1
+```
+
+```
+8 cores together: 37.4 GB/s from memory, 98.3 Gflop/s scalar
+the walls meet at 2.63 flops per byte
+memory needs 0.214 ns, compute needs 0.0102 ns per iteration
+wall: memory
+```
+
+The times are then for all the cores together: the time the whole loop took, divided by all its
+iterations. `-ns` takes a time measured the same way. On the laptop above, two rounds on mains power
+gave 33.5 and 37.0 GB/s with 8 cores, and 14.7 and 14.9 GB/s with one.
+
+`-check` works with `-cores` too. Eight runs for each count, on mains power with a CPU load of
+about 20% from other programs at the end:
+
+| cores | inside the range | over it | under it | memory limit |
+|---|---|---|---|---|
+| 1 | 26 of 40 | 5, by up to 72% | 9, by up to 38% | 9.5 to 18.8 GB/s |
+| 8 | 28 of 40 | 2, by up to 29% | 10, by up to 60% | 29.0 to 41.2 GB/s |
+| 20 | 25 of 40 | 2, by up to 9% | 13, by up to 31% | 33.5 to 42.0 GB/s |
+
+So several cores are predicted about as roughly as one. These are too few timings to rank the
+three.
+
 ## how far to trust it
 
 `whichwall -check` times five loops that were not used to measure the limits. A loop should take
@@ -49,7 +81,11 @@ The laptop was on battery with the Balanced power plan. Over 16 runs the compute
 between 5.2 and 13.2 Gflop/s, and 49 of 80 timings were in range. The chain time had moved by more
 than 15% for 21 of the 31 misses, but also for 30 of the 49 hits. Scaling the compute limit by it
 gave 52 of 80 in range. An earlier pass of the same method gave 37 with scaling against 50 without.
-So this chain does not say which loops will miss. To repeat it, which takes about two minutes:
+So this chain does not say which loops will miss.
+
+Later the same day, on mains power with the Balanced plan, two more passes of 16 runs each gave a
+compute limit of 6.9 to 13.2 and 6.6 to 13.2 Gflop/s, with 57 and 52 of 80 timings in range. Scaling
+by the chain gave 45 and 55. Mains power did not stop the speed changing. To repeat it, which takes about two minutes:
 
 ```
 WHICHWALL_CLOCK=1 go test -run ClockBeside -v
@@ -71,12 +107,15 @@ meet, treat the answer as "both".
 go test ./...
 ```
 
-The tests check the arithmetic, the verdicts, and that the timed loop keeps its sums in registers.
-They do not check the speed of the machine.
+The tests check the arithmetic, the verdicts, that the cores run at the same time on separate
+parts, and that the timed loop keeps its sums in registers. They do not check the speed of the
+machine.
 
 ## what is missing
 
-- It measures one core. Several cores share memory bandwidth, so the memory wall comes sooner.
+- `-cores` gives each core an equal share, and does not pin it. On a CPU with fast and slow cores,
+  the fast ones finish early and wait, so a loop that hands out work as cores become free may beat
+  these limits.
 - The compute limit is what Go's scalar code reached in one multiply-and-add loop. It is not the
   peak of the CPU, and code that uses SIMD can beat it.
 - The compute limit counts only adds and multiplies. Loads, loop counters and values that Go keeps
